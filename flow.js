@@ -33,7 +33,7 @@ function shiftDate(d,offset){const a=d.split('-').map(Number),x=new Date(a[0],a[
 function populated(x){return x&&(Object.keys(x.times||{}).length>0||x.notes||x.multiYard||x.yardOnly||x.base||x.boom||x.wwiw||x.lattice||x.lunch||x.lunchClaim)}
 function data(){const x=api.getData();x.guided=x.guided||{};return x}
 function id(date,op){return op+'|'+date}
-function fresh(date,op){return {date,operatorId:op,groupId:api.getOperator(op).classId,times:{},crewRole:'operator',multiYard:false,yardOnly:false,homeYard:'',pickupYard:'',base:false,boom:false,holidayPay:false,lattice:false,wwiw:false,lunch:false,lunchClaim:false,subsistence:'none',main:'',jib:'',baseStart:'site',baseEnd:'breakdown',boomStart:'work',boomEnd:'workEnd',wwiwStart:'work',wwiwEnd:'workEnd',notes:'',status:'open'}}
+function fresh(date,op){return {date,operatorId:op,groupId:api.getOperator(op).classId,times:{},crewRole:'operator',multiYard:false,yardOnly:false,homeYard:'',pickupYard:'',base:false,boom:false,holidayPay:false,doubleTime:false,lattice:false,wwiw:false,lunch:false,lunchClaim:false,subsistence:'none',main:'',jib:'',baseStart:'site',baseEnd:'breakdown',boomStart:'work',boomEnd:'workEnd',wwiwStart:'work',wwiwEnd:'workEnd',notes:'',secondShift:null,status:'open'}}
 function save(){
  // One saved workday must have one consistent timeline and payroll calculation.
  // Older builds only updated guided times after Finish Day, leaving stale wages
@@ -81,6 +81,27 @@ function clock(code,label,step){const v=day.times[code]||'',h=v?Number(v.slice(0
 function range(prefix,title){return '<div class="grange"><span>'+title+'</span><select data-field="'+prefix+'Start">'+opts(day[prefix+'Start'],visiblePhases().map(x=>[x[0],'From '+labelFor(x[0])]))+'</select><select data-field="'+prefix+'End">'+opts(day[prefix+'End'],visiblePhases().map(x=>[x[0],'To '+labelFor(x[0])]))+'</select></div>'}
 function check(k,label){return '<label class="gcheck"><input type="checkbox" data-flag="'+k+'" '+(day[k]?'checked':'')+'>'+label+'</label>'}
 function field(k,label,kind='text'){return '<label class="gfield">'+label+'<input data-field="'+k+'" type="'+kind+'" value="'+escaped(day[k])+'"></label>'}
+function secondShift(){return day.secondShift||null}
+function secondShiftCard(){
+ const s=secondShift();
+ const stages=[['yard','Start at yard'],['site','Arrive at jobsite'],['setup','Finish crane setup'],['work','Begin crane work'],['workEnd','Finish crane work'],['breakdown','Finish breakdown'],['end','Return to yard']];
+ const clock2=([key,label],i)=>{const v=(s.times||{})[key]||'',h=v?Number(v.slice(0,2)):5,txt=v?String(h%12||12).padStart(2,'0')+v.slice(3):'',am=h>=12?'PM':'AM';return '<div class="gline'+(v?' recorded':'')+'" data-second-stage="'+key+'"><div class="gstep"><span class="gstepnum">'+String(i+1).padStart(2,'0')+'</span><label>'+escaped(label)+'</label><span class="gstepcheck" aria-hidden="true">'+(v?'✓':'')+'</span></div><div class="gclock"><input inputmode="numeric" maxlength="4" placeholder="0500" aria-label="'+escaped(label)+' time" data-second-time="'+key+'" value="'+txt+'"><select aria-label="'+escaped(label)+' AM or PM" data-second-ampm="'+key+'">'+opts(am,[['AM','AM'],['PM','PM']])+'</select><button type="button" class="gbutton gnow" data-second-now="'+key+'">NOW</button></div></div>'};
+ const check2=(key,label)=>'<label class="gcheck"><input type="checkbox" data-second-flag="'+key+'" '+(s[key]?'checked':'')+'>'+label+'</label>';
+ const range2=(key,label)=>'<div class="grange"><span>'+label+'</span><select data-second-range="'+key+'Start">'+opts(s[key+'Start']||'work',stages.map(x=>[x[0],'From '+x[1]]))+'</select><select data-second-range="'+key+'End">'+opts(s[key+'End']||'workEnd',stages.map(x=>[x[0],'To '+x[1]]))+'</select></div>';
+ return '<div class="gcard"><h3><span class="gsectionicon">02</span> Additional shift</h3><label class="gcheck"><input type="checkbox" id="gSecondEnabled" '+(s?'checked':'')+'>Add Second Shift (same date)</label>'+
+ (s?'<div class="gsectionhint">Second timecard for the same date. Enter the times and pay conditions just like the first shift. The gap is unpaid; overtime totals carry forward.</div>'+
+ '<div class="gcrewbox"><label>Crew role<select data-second-extra="crewRole">'+opts(s.crewRole||crewRole(),[['operator','Operator'],['oiler','Oiler'],['third','Third man']])+'</select></label></div><h3>Second shift — time checkpoints</h3>'+stages.map(clock2).join('')+
+ '<h3>Second shift — pay conditions</h3>'+
+ check2('ironworkers','WWIW — ironworkers')+(s.ironworkers?'<label class="gfield">How many hours working with ironworkers? (last hours of shift)<input type="number" min="0" step="0.25" data-second-number="ironHours" value="'+escaped(s.ironHours??'')+'" placeholder="Hours"></label><label class="gfield">Optional ironworker start time<input type="time" data-second-extra="ironStart" value="'+escaped(s.ironStart||'')+'"></label>':'')+
+ check2('doubleTime','No 8-hour break — double time (2×)')+
+ check2('base','Military base (+$10/hr)')+(s.base?range2('base','Second shift — time on base'):'')+
+ check2('boom',(s.crewRole||crewRole())==='third'?'Long boom (third man: no premium)':(s.crewRole||crewRole())==='oiler'?'Long boom pay ($0.25 per tier)':'Long boom pay ($0.75 per tier)')+
+ (s.boom?'<div class="gtwo"><label class="gfield">Second shift main boom feet<input type="number" data-second-number="main" value="'+escaped(s.main||'')+'"></label><label class="gfield">Second shift jib feet<input type="number" data-second-number="jib" value="'+escaped(s.jib||'')+'"></label></div>'+range2('boom','Second shift — boom working time'):'')+
+ check2('lattice','Lattice boom premium — second shift only')+
+ check2('lunch','Took 30-minute lunch')+
+ (!s.lunch?check2('lunchClaim','Charge missed-lunch pay'):'')+
+ '<div class="gsectionhint">Each shift has its own time checkpoints and boom settings. Save Progress during the call; Finish Day after the second return-to-yard time.</div>':'')+'</div>';
+}
 function crewRole(){return ['operator','oiler','third'].includes(day.crewRole)?day.crewRole:'operator'}
 function crewRoleControl(){
  const role=crewRole();
@@ -116,12 +137,53 @@ function payBreakdown(rec,computed){
  const h=computed?.classHours||{},hours={};
  for(const k of ['REG','OT','DT','TT'])hours[k]=Number(h[k])||0;
  const premium=flag=>{
-  if(!rec.timeline?.[flag])return 0;
-  try{const copy={...rec,timeline:{...rec.timeline,[flag]:false}};return Math.max(0,Number(computed.wages)-Number(api.computeDay(copy).wages))}catch(e){return null}
+  if(!rec.timeline?.[flag]&&!rec.timeline?.secondShift?.[flag])return 0;
+  try{const copy={...rec,timeline:{...rec.timeline,[flag]:false,secondShift:rec.timeline.secondShift?{...rec.timeline.secondShift,[flag]:false}:null}};return Math.max(0,Number(computed.wages)-Number(api.computeDay(copy).wages))}catch(e){return null}
  };
  return {hours,base:premium('base'),boom:premium('boom')};
 }
+function liveSecondShift(){
+ const s=day.secondShift,z=s?.times||{},firstStart=day.yardOnly?day.times.work:day.times.yard,firstEnd=day.yardOnly?day.times.workEnd:day.times.end;
+ if(!s||!firstStart||!firstEnd||!z.yard)return null;
+ const [yy,mm,dd]=day.date.split('-').map(Number),[fh,fm]=firstStart.split(':').map(Number);
+ const origin=new Date(yy,mm-1,dd,fh,fm).getTime();
+ const offset=clock=>{const [h,m]=clock.split(':').map(Number);let n=(h*60+m)-(fh*60+fm);if(n<0)n+=1440;return n;};
+ const firstDuration=(()=>{let n=minutes(firstEnd)-minutes(firstStart);if(n<=0)n+=1440;return n;})();
+ let secondOffset=offset(z.yard);while(secondOffset<firstDuration)secondOffset+=1440;
+ const secondStart=origin+secondOffset*60000;
+ const now=Date.now();
+ let duration;
+ if(z.end){duration=minutes(z.end)-minutes(z.yard);if(duration<=0)duration+=1440;}
+ else if(now>=secondStart){duration=(now-secondStart)/60000;}
+ else duration=0;
+ duration=Math.max(0,Math.min(duration,1440));
+ const make=mins=>{
+  const timestamp=new Date(secondStart+mins*60000),clock=String(timestamp.getHours()).padStart(2,'0')+':'+String(timestamp.getMinutes()).padStart(2,'0');
+  const timeline=JSON.parse(JSON.stringify(day));
+  if(mins===0)timeline.secondShift=null;
+   else {
+    timeline.secondShift.times.end=clock;
+    for(const flag of ['boom','base']){const from=s[flag+'Start'],to=s[flag+'End'];if(s[flag]&&from&&to&&z[from]&&!z[to])timeline.secondShift.times[to]=clock;}
+   }
+  const rec={operatorId:day.operatorId,date:day.date,classId:day.groupId,baseRate:currentGroupWage(day.groupId),crewRole:crewRole(),timeline};
+  const computed=api.computeDay(rec),amount=Number(computed?.wages);
+  return Number.isFinite(amount)&&amount>=0?{amount,breakdown:payBreakdown(rec,computed)}:null;
+ };
+ try{
+  const whole=Math.floor(duration),fraction=duration-whole;
+  const low=make(whole);
+  if(!low)return null;
+  if(z.end||fraction===0||duration>=1440)return {amount:low.amount,breakdown:low.breakdown,note:z.end?'Both shifts entered · estimated gross':'Live estimated gross · both shifts combined'};
+  const high=make(whole+1);
+  if(!high)return {amount:low.amount,breakdown:low.breakdown,note:'Live estimated gross · both shifts combined'};
+  const mix=(a,b)=>a+(b-a)*fraction,hours={};
+  for(const k of ['REG','OT','DT','TT'])hours[k]=mix(low.breakdown.hours[k],high.breakdown.hours[k]);
+  const premium=k=>low.breakdown[k]===null||high.breakdown[k]===null?null:mix(low.breakdown[k],high.breakdown[k]);
+  return {amount:mix(low.amount,high.amount),breakdown:{hours,base:premium('base'),boom:premium('boom')},note:'Live estimated gross · both shifts combined'};
+ }catch(e){return null;}
+}
 function liveMoney(){
+ if(day.secondShift?.times?.yard&&(day.status!=='done'||!day.secondShift.times.end)){const combined=liveSecondShift();if(combined)return combined;}
  const started=day.yardOnly?day.times.work:day.times.yard;
  if(day.status==='done'){
   const saved=data().days.find(x=>x.operatorId===day.operatorId&&x.date===day.date&&x.timeline);
@@ -230,11 +292,11 @@ crewRoleControl()+'<label>Pay group (base rate)<select data-field="groupId">'+op
 '<div class="gcard"><h3><span class="gsectionicon">01</span> Time checkpoints</h3><div class="gsectionhint">Tap NOW while working, or type an earlier time.</div>'+
 '<div class="groutebox"><label class="gcheck grootetoggle"><input type="checkbox" id="gYardOnly" '+(day.yardOnly?'checked':'')+'><span><strong>Yard work only — no travel</strong><small>For work at the crane yard: enter Begin crane work and Finish crane work only.</small></span></label></div>'+
 multiYardOptions()+visiblePhases().map((x,i)=>clock(x[0],labelFor(x[0]),i+1)).join('')+'</div>'+
-'<div class="gcard"><h3><span class="gsectionicon">02</span> Pay conditions</h3>'+check('holidayPay','Holiday pay — triple time (3×) for the paid shift')+check('base','Military base (+$10/hr)')+(day.base?range('base','Time on base'):'')+
+'<div class="gcard"><h3><span class="gsectionicon">02</span> Pay conditions</h3>'+check('holidayPay','Holiday pay — triple time (3×)')+check('doubleTime','No 8-hour break — double time (2×)')+check('base','Military base (+$10/hr)')+(day.base?range('base','Time on base'):'')+
 check('boom',crewRole()==='third'?'Long boom (third man: no premium)':crewRole()==='oiler'?'Long boom pay ($0.25 per tier)':'Long boom pay ($0.75 per tier)')+(day.boom?'<div class="gtwo">'+field('main','Main boom feet','number')+field('jib','Jib feet','number')+'</div>'+range('boom','Boom working time'):'')+
 
-check('wwiw','WWIW — ironworkers')+(day.wwiw?range('wwiw','Ironworker time'):'')+
-check('lunch','Took 30-minute lunch')+(!day.lunch?check('lunchClaim','Charge missed-lunch pay'):'')+subsistenceSelect()+'</div>'+
+check('wwiw','WWIW — ironworkers')+(day.wwiw?'<label class="gfield">How many hours working with ironworkers? (last hours of shift)<input type="number" min="0" step="0.25" id="gIronHours" value="'+escaped(day.ironHours??'')+'" placeholder="Hours"></label><label class="gfield">Optional ironworker start time<input type="time" id="gIronStart" value="'+escaped(day.ironStart||'')+'"></label><div class="gsectionhint">Leave hours blank to use checkpoint range.</div>'+range('wwiw','Ironworker time'):'')+
+check('lunch','Took 30-minute lunch')+(!day.lunch?check('lunchClaim','Charge missed-lunch pay'):'')+subsistenceSelect()+'</div>'+secondShiftCard()+
 '<div class="gcard gsavecard">'+(day.status==='done'?'<button type="button" class="gbutton primary" style="width:100%;margin-bottom:12px" id="gExplain">EXPLAIN MY PAY</button>':'')+'<h3><span class="gsectionicon">03</span> Save workday</h3><button type="button" class="gbutton primary" id="gSave">SAVE PROGRESS</button>'+
 '<div class="gmuted" id="gSaveResult" aria-live="polite">'+escaped(saveMessage||'Save anytime, even before your shift ends.')+'</div>'+
 '<button class="gbutton alt" style="width:100%;margin-top:9px" id="gFinish">Finish day & calculate pay</button>'+
@@ -270,7 +332,7 @@ function explainPay(){
   const clock=(start+i)%1440,ww=inR(iron,i),cut=ww?(wd===6?480:600):720;
   let type,why;
   if(holiday){type='TT';why='Holiday'}
-  else if(wd===0||special){type='DT';why=wd===0?'Sunday':'Special Saturday'}
+  else if(t.doubleTime||wd===0||special){type='DT';why=t.doubleTime?'No 8-hour break':wd===0?'Sunday':'Special Saturday'}
   else if(count>=cut){type='DT';why=ww?'Ironworker rule':'Over 12 hours'}
   else if(wd===6||start+i>=1440||clock<360||clock>=1020||regular>=480||priorReg+regular>=2400){type='OT';why=wd===6?'Saturday':clock<360?'Before 6 AM':clock>=1020?'After 5 PM':regular>=480?'After 8 regular hours':'Weekly overtime'}
   else{type='REG';why='Regular';regular++}
@@ -354,6 +416,31 @@ document.querySelectorAll('[data-field]').forEach(x=>{
  x.oninput=update;x.onchange=update;
 });
 document.querySelectorAll('[data-flag]').forEach(x=>x.onchange=()=>{day[x.dataset.flag]=x.checked;if(day.lunch)day.lunchClaim=false;save();render()});
+const secondEnabled=by('gSecondEnabled');
+if(secondEnabled)secondEnabled.onchange=e=>{
+ if(!commitPending()){render();return}
+ if(!e.target.checked&&day.secondShift&&Object.values(day.secondShift.times||{}).some(Boolean)&&!confirm('Remove second-shift times and pay conditions? First shift will be kept.')){render();return}
+ day.secondShift=e.target.checked?{times:{},ironworkers:false,ironHours:'',ironStart:'',doubleTime:false,boom:false,base:false,lattice:false,lunch:false,lunchClaim:false,main:'',jib:'',boomStart:'work',boomEnd:'workEnd',baseStart:'site',baseEnd:'breakdown'}:null;
+ save();render();
+};
+function commitSecondTime(key){if(!day.secondShift)return;const el=document.querySelector('[data-second-time="'+key+'"]');if(!el)return;day.secondShift.times=day.secondShift.times||{};if(!el.value.trim()){delete day.secondShift.times[key];save();return;}const am=document.querySelector('[data-second-ampm="'+key+'"]').value,v=to24(el.value,am);if(!v){el.style.borderColor='tomato';return;}el.style.borderColor='';day.secondShift.times[key]=v;save();updateLiveMoney();}
+document.querySelectorAll('[data-second-now]').forEach(el=>el.onclick=()=>{if(!day.secondShift)return;day.secondShift.times=day.secondShift.times||{};day.secondShift.times[el.dataset.secondNow]=now();save();render();});
+document.querySelectorAll('[data-second-time]').forEach(el=>{el.onchange=()=>commitSecondTime(el.dataset.secondTime);el.onblur=()=>commitSecondTime(el.dataset.secondTime);el.oninput=()=>{if(/^\d{4}$/.test(el.value))commitSecondTime(el.dataset.secondTime);};});
+document.querySelectorAll('[data-second-ampm]').forEach(el=>el.onchange=()=>commitSecondTime(el.dataset.secondAmpm));
+document.querySelectorAll('[data-second-flag]').forEach(el=>el.onchange=()=>{
+ if(!day.secondShift)return;
+ day.secondShift[el.dataset.secondFlag]=el.checked;
+ if(day.secondShift.lunch)day.secondShift.lunchClaim=false;
+ save();render();
+});
+document.querySelectorAll('[data-second-extra]').forEach(el=>el.onchange=()=>{if(day.secondShift){day.secondShift[el.dataset.secondExtra]=el.value;save();if(el.dataset.secondExtra==='crewRole')render();}});
+for(const [id,key] of [['gIronHours','ironHours'],['gIronStart','ironStart']]){const el=by(id);if(el)el.onchange=()=>{day[key]=el.value;save();};}
+document.querySelectorAll('[data-second-number]').forEach(el=>el.onchange=()=>{
+ if(!day.secondShift)return;day.secondShift[el.dataset.secondNumber]=el.value;save();
+});
+document.querySelectorAll('[data-second-range]').forEach(el=>el.onchange=()=>{
+ if(!day.secondShift)return;day.secondShift[el.dataset.secondRange]=el.value;save();
+});
 by('gBackup').onclick=()=>{
  if(!commitPending()||!save()){alert('Could not save this workday. Keep the app open.');return}
  const backup=by('backupButton');
@@ -441,9 +528,34 @@ function buildCompletedPayroll(){
  let span=minutes(end)-minutes(start);if(span<=0)span+=1440;
  if(span>1440||span-(day.lunch?30:0)<=0)return {error:'Check the start/end times.'};
  for(const [flag,from,to] of [['base','baseStart','baseEnd'],['boom','boomStart','boomEnd'],['wwiw','wwiwStart','wwiwEnd']]){
-  if(day[flag]&&(!t[day[from]]||!t[day[to]]))return {error:'Enter both times for '+flag+'.'};
+  if(day[flag]&&!(flag==='wwiw'&&day.ironHours!==undefined&&day.ironHours!=='')&&(!t[day[from]]||!t[day[to]]))return {error:'Enter both times for '+flag+'.'};
  }
  if(day.boom&&Number(day.main)+Number(day.jib)<80)return {error:'Enter qualifying main boom and jib lengths.'};
+ if(day.wwiw&&day.ironHours!==undefined&&day.ironHours!==''&&(!Number.isFinite(Number(day.ironHours))||Number(day.ironHours)<0||Number(day.ironHours)>span/60))return {error:'Check first-shift ironworker hours.'};
+ let secondPaid=0;
+ if(day.secondShift){
+  const s=day.secondShift,z=s.times||{},sStart=z.yard||s.start,sEnd=z.end||s.end;
+  if(!sStart||!sEnd)return {error:'Enter second-shift start at yard and return to yard.'};
+  const firstStart=minutes(start),firstEnd=firstStart+span;
+  let secondStart=minutes(sStart);while(secondStart<firstEnd)secondStart+=1440;
+  if(secondStart-firstStart>=1440)return {error:'Second shift must start on the original workday.'};
+  let secondEnd=minutes(sEnd);while(secondEnd<=secondStart)secondEnd+=1440;
+  if(secondEnd-secondStart>1440)return {error:'Check second-shift return time.'};
+  for(const [flag,from,to] of [['boom','boomStart','boomEnd'],['base','baseStart','baseEnd']]){
+   if(s[flag]&&(!z[s[from]]||!z[s[to]]))return {error:'Enter both second-shift '+flag+' time checkpoints.'};
+  }
+  if(s.boom&&Number(s.main||0)+Number(s.jib||0)<80)return {error:'Enter qualifying second-shift boom length.'};
+  let previous=-1;
+  for(const [key] of [['yard'],['site'],['setup'],['work'],['workEnd'],['breakdown'],['end']]){
+   if(!z[key])continue;
+   let offset=minutes(z[key])-minutes(sStart);if(offset<0)offset+=1440;
+   if(offset<previous||offset>secondEnd-secondStart)return {error:'Check second-shift time sequence at '+key+'.'};
+   previous=offset;
+  }
+  if(s.ironworkers&&s.ironHours!==undefined&&s.ironHours!==''&&(!Number.isFinite(Number(s.ironHours))||Number(s.ironHours)<0||Number(s.ironHours)>(secondEnd-secondStart)/60))return {error:'Check second-shift ironworker hours.'};
+  secondPaid=secondEnd-secondStart-(s.lunch?30:0);
+  if(secondPaid<=0)return {error:'Second shift has no paid time.'};
+ }
  if(day.multiYard){
   let previous=-1;
   for(const [key] of visiblePhases()){
@@ -457,7 +569,7 @@ function buildCompletedPayroll(){
  const old=data().days.find(x=>x.operatorId===day.operatorId&&x.date===day.date);
  const record={id:old?.id||Date.now().toString(),operatorId:day.operatorId,date:day.date,classId:day.groupId,
   baseRate:currentGroupWage(day.groupId),startTime:start,endTime:end,
-  loggedHours:(span-(day.lunch?30:0))/60,breakMinutes:day.lunch?30:0,chargeLunch:day.lunchClaim,
+  loggedHours:(span-(day.lunch?30:0)+secondPaid)/60,breakMinutes:day.lunch?30:0,chargeLunch:day.lunchClaim,
   manualSplit:false,hours:{REG:0,OT:0,DT:0,TT:0},
   lattice:day.lattice,wwiw:false,military:false,boom:false,boomFeet:null,boomHours:null,
   note:day.notes,crewRole:crewRole(),subsistenceType:day.subsistence||'none',
